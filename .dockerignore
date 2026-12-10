@@ -1,0 +1,10 @@
+frontend/node_modules
+frontend/dist
+tests
+.venv
+**/__pycache__
+engine/*.dll
+engine/*.exe
+data/raw
+data/processed/*.geojson
+.env

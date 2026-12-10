@@ -1,3 +1,13 @@
+---
+title: ORACLE 3D
+emoji: 🚨
+colorFrom: green
+colorTo: gray
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # 🚨 ORACLE: Islamabad Emergency Routing Engine
 
 An end-to-end routing engine and emergency dispatch dashboard built on the real Islamabad road network (**65,680 nodes**, **159,543 edges**).

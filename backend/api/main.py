@@ -324,3 +324,11 @@ def traffic_tiles(z: int, x: int, y: int) -> Response:
     except traffic.GoogleError as e:
         raise HTTPException(status_code=404, detail=str(e))
     return Response(content=data, media_type=ctype, headers={"Cache-Control": f"public, max-age={traffic.TILE_TTL_S}"})
+
+
+# Serve the built frontend (frontend/dist) from the same server when it exists (single-container deploy).
+_DIST = ROOT / "frontend" / "dist"
+if _DIST.is_dir():
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/", StaticFiles(directory=_DIST, html=True), name="frontend")

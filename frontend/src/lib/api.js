@@ -1,4 +1,5 @@
-export const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+// Same-origin in production builds (backend serves the frontend); local dev talks to uvicorn on :8000.
+export const API = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? window.location.origin : "http://127.0.0.1:8000");
 
 async function getJSON(path, opts) {
   const res = await fetch(`${API}${path}`, opts);

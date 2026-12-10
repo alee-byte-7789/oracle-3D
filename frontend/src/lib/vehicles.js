@@ -63,9 +63,39 @@ export const VEHICLE_TYPES = {
     decel: 6.0,
     defaultKmh: 60,
   },
+  police: {
+    key: "police",
+    label: "Police car",
+    color: "#f4f6fb",
+    length: 4.8,
+    width: 1.88,
+    accel: 3.4,
+    decel: 5.4,
+    defaultKmh: 70,
+  },
+  ambulance: {
+    key: "ambulance",
+    label: "Ambulance",
+    color: "#f7f8fa",
+    length: 5.9,
+    width: 2.05,
+    accel: 2.6,
+    decel: 4.8,
+    defaultKmh: 65,
+  },
+  fire: {
+    key: "fire",
+    label: "Fire truck",
+    color: "#c8161d",
+    length: 8.6,
+    width: 2.5,
+    accel: 1.6,
+    decel: 4.0,
+    defaultKmh: 55,
+  },
 };
 
-export const VEHICLE_ORDER = ["sedan", "suv", "taxi", "bus", "truck", "motorcycle"];
+export const VEHICLE_ORDER = ["sedan", "suv", "taxi", "bus", "truck", "motorcycle", "police", "ambulance", "fire"];
 
 const GLASS = "#11161d";
 const LIGHT = "#fff6c9";
@@ -177,7 +207,12 @@ export function vehicleSVG(type, color) {
     case "bus":
       return bus(c, id);
     case "truck":
+    case "fire":
       return truck(c, id);
+    case "ambulance":
+      return car(c, id, { roof: 0.5, rack: true });
+    case "police":
+      return car(c, id, { sign: true });
     case "motorcycle":
       return motorcycle(c, id);
     case "suv":

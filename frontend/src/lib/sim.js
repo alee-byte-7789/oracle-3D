@@ -10,10 +10,11 @@
 import * as maplibregl from "maplibre-gl";
 import { measure, along, bearing, lerpAngle, clamp, fc, EMPTY, sliceLine } from "./geo";
 import { VEHICLE_TYPES, vehicleSVG } from "./vehicles";
+import { smoothPath } from "./smooth";
 
 const KMH = 1 / 3.6;
 const TURN_LOOKAHEAD_M = 160;
-const HEADING_LOOKAHEAD_M = 6;
+const HEADING_LOOKAHEAD_M = 3;
 const FIXED_DT = 1 / 120; // physics sub-step (s of simulation time)
 
 // SVG viewBox geometry per silhouette family: [viewBoxWidth, viewBoxHeight, bodyLengthUnits]
@@ -26,6 +27,29 @@ const BOX = {
 export const boxFor = (type) => BOX[type === "bus" || type === "truck" || type === "motorcycle" ? type : "car"];
 
 let nextId = 1;
+
+/** Turning radius (m) used to round each vehicle type's path through junctions. */
+export const turnRadius = (type) => (type === "bus" || type === "truck" || type === "fire" ? 14 : type === "motorcycle" ? 6 : 9);
+
+/**
+ * Corner severity per vertex for a smoothed path: the total heading change within ±win metres,
+ * so an arc spread over many small vertices still reads as one 90° corner.
+ */
+export function cornerAngles(m, win = 14) {
+  const raw = turnAngles(m);
+  const { cum } = m;
+  const n = cum.length;
+  const out = new Float32Array(n);
+  let lo = 0;
+  let hi = 0;
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    while (hi < n && cum[hi] - cum[i] <= win) sum += raw[hi++];
+    while (cum[i] - cum[lo] > win) sum -= raw[lo++];
+    out[i] = Math.min(180, sum);
+  }
+  return out;
+}
 
 /** Turn angle (deg, 0..180) at every interior vertex of a measured line. */
 export function turnAngles(m) {
@@ -40,8 +64,9 @@ export function turnAngles(m) {
 }
 
 export class FleetSim {
-  constructor(map, { onSnapshot, onSelect } = {}) {
+  constructor(map, { onSnapshot, onSelect, layer } = {}) {
     this.map = map;
+    this.layer = layer; // VehicleLayer (three.js models)
     this.onSnapshot = onSnapshot;
     this.onSelect = onSelect;
     this.vehicles = [];
@@ -64,7 +89,10 @@ export class FleetSim {
 
   destroy() {
     this.map.off("zoom", this._onZoom);
-    this.vehicles.forEach((v) => v.marker.remove());
+    this.vehicles.forEach((v) => {
+      v.marker.remove();
+      this.layer?.remove(`sim-${v.id}`);
+    });
     this.vehicles = [];
   }
 
@@ -74,12 +102,12 @@ export class FleetSim {
     if (!coords || coords.length < 2) return null;
     const type = VEHICLE_TYPES[meta.type] ? meta.type : "sedan";
     const spec = VEHICLE_TYPES[type];
-    const m = measure(coords);
+    const m = measure(smoothPath(coords, turnRadius(type)));
     if (m.length < 5) return null;
     const id = nextId++;
 
     const el = document.createElement("div");
-    el.className = "veh";
+    el.className = this.layer ? "veh veh--hit" : "veh";
     el.dataset.type = type;
     const inner = document.createElement("div");
     inner.className = "veh__body";
@@ -99,7 +127,7 @@ export class FleetSim {
       type,
       spec,
       m,
-      turns: turnAngles(m),
+      turns: cornerAngles(m),
       d: 0,
       v: 0, // m/s
       targetKmh: meta.kmh ?? spec.defaultKmh,
@@ -117,6 +145,12 @@ export class FleetSim {
       marker,
     };
     this._size(v);
+    this.layer?.add(`sim-${id}`, type, {
+      lngLat: m.coords[0],
+      bearing: v.heading,
+      flashing: type === "police" || type === "ambulance" || type === "fire",
+      glow: type === "police" ? [0xff2030, 0x2a6bff] : type === "ambulance" ? [0xff2030, 0xffffff] : type === "fire" ? [0xff2030, 0xffb020] : null,
+    });
     this.vehicles.push(v);
     this._drawRoutes();
     this._emit(true);
@@ -127,6 +161,7 @@ export class FleetSim {
     const i = this.vehicles.findIndex((v) => v.id === id);
     if (i < 0) return;
     this.vehicles[i].marker.remove();
+    this.layer?.remove(`sim-${id}`);
     this.vehicles.splice(i, 1);
     if (this.selectedId === id) this.select(null);
     this._drawRoutes();
@@ -134,7 +169,10 @@ export class FleetSim {
   }
 
   clear() {
-    this.vehicles.forEach((v) => v.marker.remove());
+    this.vehicles.forEach((v) => {
+      v.marker.remove();
+      this.layer?.remove(`sim-${v.id}`);
+    });
     this.vehicles = [];
     this.simTime = 0;
     this.completed = 0;
@@ -188,7 +226,10 @@ export class FleetSim {
   }
   setShowVehicles(on) {
     this.showVehicles = on;
-    this.vehicles.forEach((v) => (v.el.style.display = on ? "" : "none"));
+    this.vehicles.forEach((v) => {
+      v.el.style.display = on ? "" : "none";
+      this.layer?.update(`sim-${v.id}`, { visible: on });
+    });
   }
   setShowRoutes(on) {
     this.showRoutes = on;
@@ -196,7 +237,10 @@ export class FleetSim {
   }
   select(id) {
     this.selectedId = id;
-    this.vehicles.forEach((v) => v.el.classList.toggle("is-selected", v.id === id));
+    this.vehicles.forEach((v) => {
+      v.el.classList.toggle("is-selected", v.id === id);
+      this.layer?.update(`sim-${v.id}`, { selected: v.id === id });
+    });
     if (id == null) this.follow = false;
     this._drawRoutes();
     this.onSelect?.(id);
@@ -287,7 +331,7 @@ export class FleetSim {
   _turnAround(v) {
     const back = v.m.coords.slice().reverse();
     v.m = measure(back);
-    v.turns = turnAngles(v.m);
+    v.turns = cornerAngles(v.m);
     v.d = 0;
     v.done = false;
     [v.from, v.to] = [v.to, v.from];
@@ -316,6 +360,7 @@ export class FleetSim {
     }
     v.marker.setLngLat(p);
     v.marker.setRotation(v.heading);
+    this.layer?.update(`sim-${v.id}`, { lngLat: p, bearing: v.heading });
   }
 
   // ------------------------------------------------------------------ visuals
@@ -323,13 +368,15 @@ export class FleetSim {
     const z = this.map.getZoom();
     const lat = this.map.getCenter().lat;
     const real = (512 * 2 ** z) / (40075016.7 * Math.cos((lat * Math.PI) / 180));
+    // with 3D models the click target matches the model's on-screen size
+    if (this.layer) return real * this.layer._exaggeration();
     return clamp(real * 2.2, 5.2, 70);
   }
 
   _size(v) {
     const [vw, vh, body] = boxFor(v.type);
     // small vehicles (motorcycles) keep a readable minimum on screen
-    const ppm = Math.max(this._pxPerMeter(), 15 / v.spec.length);
+    const ppm = Math.max(this._pxPerMeter(), (this.layer ? 22 : 15) / v.spec.length);
     const unit = (v.spec.length / body) * ppm;
     v.inner.style.width = `${vw * unit}px`;
     v.inner.style.height = `${vh * unit}px`;

@@ -567,7 +567,7 @@ export default function App() {
     }
     const mins = live?.duration_min ?? route.time_min;
     setProgress(0.0001);
-    scene.startVehicle(route.coords, SERVICE_PROFILES.police, Math.min(40000, Math.max(14000, mins * 2200)), () => {});
+    scene.startVehicle(route.coords, { model: "sedan" }, Math.min(40000, Math.max(14000, mins * 2200)), () => {});
     setChase(true);
   };
 

@@ -23,8 +23,11 @@ import {
   bearing,
 } from "./geo";
 import { LEVEL_META } from "../data/places";
-import { FleetSim, boxFor, turnAngles } from "./sim";
-import { vehicleSVG, VEHICLE_TYPES } from "./vehicles";
+import { FleetSim, cornerAngles, turnRadius } from "./sim";
+import { VEHICLE_TYPES } from "./vehicles";
+import { VehicleLayer } from "./vehicleLayer";
+import { serviceModel } from "./models3d";
+import { smoothPath } from "./smooth";
 import { AlgoExplorer } from "./explorer";
 import { harvestAreas } from "./areas";
 import { addFacades } from "./facades";
@@ -88,7 +91,11 @@ export class SceneController {
 
     const m = this.map;
     m.on("load", () => {
+      this.vlayer = new VehicleLayer(m);
+      this.vlayer.setTheme(this.theme);
+      m.addLayer(this.vlayer);
       this.sim = new FleetSim(m, {
+        layer: this.vlayer,
         onSnapshot: (snap) => this.cb.onSim?.(snap),
         onSelect: (id) => this.cb.onSimSelect?.(id),
       });
@@ -98,7 +105,10 @@ export class SceneController {
     });
     m.on("idle", () => this.cb.onIdle?.());
     // facade textures are generated, so register them up-front and whenever a style asks for one
-    m.on("style.load", () => addFacades(m));
+    m.on("style.load", () => {
+      addFacades(m);
+      this.vlayer?.attach();
+    });
     m.on("styleimagemissing", (e) => e.id?.startsWith("facade-") && addFacades(m));
     // build the searchable area index (sectors, neighbourhoods…) as vector tiles arrive.
     // (Not on "idle": animated traffic keeps the map repainting, so it rarely goes idle.)
@@ -180,7 +190,11 @@ export class SceneController {
     if (theme === this.theme) return;
     this.theme = theme;
     this.map.setStyle(buildStyle(theme, this.opts), { diff: true });
-    this.map.once("styledata", () => this._reapply());
+    this.vlayer?.setTheme(theme);
+    this.map.once("styledata", () => {
+      this._reapply();
+      this.vlayer?.attach();
+    });
     if (this.minimap) {
       this.minimap.setStyle(buildMinimapStyle(theme), { diff: true });
       this.minimap.once("styledata", () => this.minimap.getSource("traffic")?.setData(this.data.traffic || EMPTY));
@@ -193,6 +207,7 @@ export class SceneController {
     this.focus = on;
     this._applyVisibility();
     this.markers.forEach((mk) => (mk.getElement().style.display = on ? "none" : ""));
+    this.vlayer?.items.forEach((it) => it.parked && (it.visible = !on));
   }
 
   setOption(key, value) {
@@ -538,6 +553,22 @@ export class SceneController {
     }
     this.set("stations", fc(feats));
 
+    // parked 3D unit at each station (ambulance / fire truck / police car); the dispatched one leaves
+    if (this.vlayer) {
+      const keep = new Set();
+      for (const u of units) {
+        if (!visible[u.type] || u.id === winnerId) continue;
+        const id = `park-${u.id}`;
+        keep.add(id);
+        if (!this.vlayer.has(id)) {
+          const lngLat = [u.coords[0] + 30 / (111320 * Math.cos((u.coords[1] * Math.PI) / 180)), u.coords[1] - 42 / 110540];
+          this.vlayer.add(id, serviceModel(u.type), { lngLat, bearing: 90, parked: true });
+        }
+        this.vlayer.update(id, { visible: !this.focus });
+      }
+      for (const id of [...this.vlayer.items.keys()]) if (id.startsWith("park-") && !keep.has(id)) this.vlayer.remove(id);
+    }
+
     // floating HTML chips
     this.markers.forEach((mk) => mk.remove());
     this.markers = units
@@ -621,6 +652,7 @@ export class SceneController {
       this.set("route-wall", EMPTY);
       return;
     }
+    coords = smoothPath(coords, 9);
     this.routeM = measure(coords);
     this.routeColor = color;
     this.routeGlow = glow;
@@ -641,7 +673,7 @@ export class SceneController {
 
   /** Dim alternative routes under the main one. alts: [{coords, color}] */
   setRouteAlts(alts) {
-    this.set("route-alts", fc((alts || []).map((a) => line(a.coords, { color: a.color }))));
+    this.set("route-alts", fc((alts || []).map((a) => line(smoothPath(a.coords, 9), { color: a.color }))));
   }
 
   /** Small markers at real turns (> 40°) along the route, at least 80 m apart. Returns the count. */
@@ -709,21 +741,21 @@ export class SceneController {
   startVehicle(coords, profile, durationMs, onDone) {
     this.stopVehicle();
     if (!coords || coords.length < 2) return;
-    const m = measure(coords);
+    const type = profile?.model || serviceModel(profile?.key);
+    const emergency = type === "police" || type === "ambulance" || type === "fire";
+    const m = measure(smoothPath(coords, turnRadius(type)));
     if (m.length < 5) return;
-    const type = profile?.key === "fire" ? "truck" : "suv";
     const spec = VEHICLE_TYPES[type];
     const cruise = m.length / Math.max(4, (durationMs / 1000) * 0.82); // m/s of sim distance
-    const el = document.createElement("div");
-    el.className = "veh veh--drive";
-    const inner = document.createElement("div");
-    inner.className = "veh__body";
-    inner.innerHTML = vehicleSVG(type, type === "truck" ? "#dc2626" : "#f4f6fb");
-    el.appendChild(inner);
-    const marker = new maplibregl.Marker({ element: el, rotationAlignment: "map", pitchAlignment: "map" }).setLngLat(coords[0]).addTo(this.map);
+    this.vlayer?.add("drive", type, {
+      lngLat: m.coords[0],
+      bearing: bearing(m.coords[0], m.coords[1]),
+      flashing: emergency,
+      glow: !emergency ? null : type === "police" ? [0xff2030, 0x2a6bff] : type === "ambulance" ? [0xff2030, 0xffffff] : [0xff2030, 0xffb020],
+    });
     this.vehicle = {
       m,
-      turns: turnAngles(m),
+      turns: cornerAngles(m),
       profile,
       type,
       spec,
@@ -732,33 +764,17 @@ export class SceneController {
       decel: cruise / 1.6,
       d: 0,
       v: 0,
-      heading: bearing(coords[0], coords[1]),
+      heading: bearing(m.coords[0], m.coords[1]),
       camBearing: null,
+      emergency,
       onDone,
       done: false,
       doneAt: 0,
-      el,
-      inner,
-      marker,
     };
-    this._sizeDriver();
-  }
-
-  _sizeDriver() {
-    const v = this.vehicle;
-    if (!v) return;
-    const z = this.map.getZoom();
-    const lat = this.map.getCenter().lat;
-    const real = (512 * 2 ** z) / (40075016.7 * Math.cos((lat * Math.PI) / 180));
-    const ppm = Math.max(clamp(real * 3.2, 9, 70), 30 / v.spec.length);
-    const [vw, vh, body] = boxFor(v.type);
-    const unit = (v.spec.length / body) * ppm;
-    v.inner.style.width = `${vw * unit}px`;
-    v.inner.style.height = `${vh * unit}px`;
   }
 
   stopVehicle() {
-    if (this.vehicle?.marker) this.vehicle.marker.remove();
+    this.vlayer?.remove("drive");
     this.vehicle = null;
     this.set("vehicle", EMPTY);
     this.set("vehicle-beam", EMPTY);
@@ -909,24 +925,19 @@ export class SceneController {
         for (let k = 0; k < n; k++) this._driveStep(v, vdt / n);
       }
       const raw = v.d / v.m.length;
-      const look = Math.max(4, v.cruise * 0.35);
+      const look = Math.max(2.5, v.cruise * 0.12);
       const ahead = along(v.m, Math.min(v.m.length, v.d + look)).pos;
       const behind = along(v.m, Math.max(0, v.d - look)).pos;
       const pos = along(v.m, v.d).pos;
       if (ahead[0] !== behind[0] || ahead[1] !== behind[1]) v.heading = lerpAngle(v.heading, bearing(behind, ahead), clamp(vdt * 8, 0, 1));
       const H = v.heading;
-      v.marker.setLngLat(pos);
-      v.marker.setRotation(H);
-      if (this.frame % 10 === 0) this._sizeDriver();
+      this.vlayer?.update("drive", { lngLat: pos, bearing: H, flashing: v.emergency && !v.done });
+      if (!v.wallCleared) {
+        // the glowing route curtain would hide the vehicle while it drives
+        this.set("route-wall", EMPTY);
+        v.wallCleared = true;
+      }
 
-      const L = v.spec.length * clamp(s * 2.4, 2.4, 14);
-      const pulse = 0.5 + 0.5 * Math.sin(now / 160);
-      this.set(
-        "vehicle-beam",
-        fc([
-          poly([circle(pos, L * 0.9, 32)], { color: v.profile?.color || "#ffffff", opacity: 0.16 + pulse * 0.14 }),
-        ])
-      );
       if (this.frame % 2 === 0) this.set("vehicle-trail", fc([line(sliceLine(v.m, Math.max(0, v.d - 900), v.d))]));
       if (this.routeM) this._setRouteGradient(clamp(raw, 0, 1));
       this.routeProgress = raw;
@@ -936,7 +947,7 @@ export class SceneController {
         // smoothed chase cam: follow position, ease bearing toward heading
         v.camBearing = v.camBearing == null ? m.getBearing() : v.camBearing;
         v.camBearing = lerpAngle(v.camBearing, H, clamp(vdt * 1.6, 0, 1));
-        m.jumpTo({ center: pos, bearing: v.camBearing, pitch: Math.max(m.getPitch(), 62), zoom: clamp(m.getZoom(), 16.8, 18.4) });
+        m.jumpTo({ center: pos, bearing: v.camBearing, pitch: Math.max(m.getPitch(), 62), zoom: clamp(m.getZoom(), 18.1, 19.5) });
       }
       if (raw >= 1 && !v.done) {
         v.done = true;

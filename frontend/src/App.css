@@ -3323,3 +3323,11 @@ button {
     bottom: auto;
   }
 }
+
+/* 3D vehicles: the DOM marker is only an invisible click target */
+.veh--hit .veh__body {
+  opacity: 0;
+}
+.veh--hit {
+  border-radius: 40%;
+}

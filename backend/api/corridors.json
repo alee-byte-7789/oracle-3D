@@ -1,0 +1,15 @@
+{
+  "_comment": "Major Islamabad / Rawalpindi corridors monitored for the live congestion report. Points are [lat, lon]; Google snaps them to the nearest road. Edit freely.",
+  "corridors": [
+    { "id": "srinagar-hwy",   "name": "Srinagar Highway",        "from": [33.6935, 73.0600], "to": [33.6505, 72.9820], "label": "Zero Point → G-13" },
+    { "id": "expressway",     "name": "Islamabad Expressway",    "from": [33.6930, 73.0625], "to": [33.6135, 73.1330], "label": "Zero Point → Koral Chowk" },
+    { "id": "murree-rd",      "name": "Murree Road",             "from": [33.6625, 73.0855], "to": [33.6143, 73.0665], "label": "Faizabad → Committee Chowk" },
+    { "id": "jinnah-ave",     "name": "Jinnah Avenue",           "from": [33.7077, 73.0498], "to": [33.7275, 73.0870], "label": "Centaurus → Constitution Ave" },
+    { "id": "faisal-ave",     "name": "Faisal Avenue",           "from": [33.7280, 73.0395], "to": [33.6960, 73.0585], "label": "Faisal Mosque → Zero Point" },
+    { "id": "suhrawardy",     "name": "Khayaban-e-Suhrawardy",   "from": [33.6950, 73.0640], "to": [33.7065, 73.0890], "label": "Zero Point → Aabpara" },
+    { "id": "ninth-ave",      "name": "9th Avenue",              "from": [33.7130, 73.0350], "to": [33.6620, 73.0570], "label": "F-9 → I-9" },
+    { "id": "margalla-rd",    "name": "Margalla Road",           "from": [33.7110, 72.9950], "to": [33.7375, 73.0700], "label": "E-11 → F-6" },
+    { "id": "ijp-rd",         "name": "IJP Road",                "from": [33.6600, 73.0800], "to": [33.6490, 73.0350], "label": "Faizabad → I-10" },
+    { "id": "airport-link",   "name": "Srinagar Hwy (Airport)",  "from": [33.6505, 72.9820], "to": [33.5620, 72.8600], "label": "G-13 → New Airport" }
+  ]
+}

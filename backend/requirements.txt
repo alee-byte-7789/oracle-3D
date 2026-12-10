@@ -1,0 +1,6 @@
+
+osmnx==2.1.1
+networkx
+fastapi
+uvicorn[standard]
+pydantic

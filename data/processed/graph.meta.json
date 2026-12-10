@@ -1,0 +1,41 @@
+{
+  "source": "islamabad_drive.graphml",
+  "num_nodes": 65679,
+  "num_edges": 159540,
+  "scc_component_size": 65679,
+  "road_classes": {
+    "motorway": 0,
+    "motorway_link": 1,
+    "trunk": 2,
+    "trunk_link": 3,
+    "primary": 4,
+    "primary_link": 5,
+    "secondary": 6,
+    "secondary_link": 7,
+    "tertiary": 8,
+    "tertiary_link": 9,
+    "residential": 10,
+    "living_street": 11,
+    "unclassified": 12,
+    "service": 13,
+    "road": 14,
+    "other": 15
+  },
+  "speed_kmh": {
+    "motorway": 100,
+    "motorway_link": 60,
+    "trunk": 80,
+    "trunk_link": 50,
+    "primary": 60,
+    "primary_link": 40,
+    "secondary": 50,
+    "secondary_link": 35,
+    "tertiary": 40,
+    "tertiary_link": 30,
+    "residential": 30,
+    "living_street": 20,
+    "unclassified": 30,
+    "service": 15,
+    "road": 30
+  }
+}
